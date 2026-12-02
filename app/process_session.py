@@ -27,15 +27,92 @@ import summarize as S  # noqa: E402
 import archive as A  # noqa: E402
 
 
-def notify(title: str, msg: str):
-    """Notificación nativa de macOS (best-effort)."""
+MAX_INTENTOS = 4          # intentos automáticos antes de rendirse
+FALLO = ".notetaker_fallo"  # marca de sesión que falló y se reintentará
+LOCK = ".notetaker_procesando"
+
+
+def notify(title: str, msg: str, sonido: str | None = None):
+    """Notificación nativa de macOS (best-effort). `sonido`: Glass (éxito),
+    Basso (fallo), etc. — nombres de /System/Library/Sounds."""
+    script = f'display notification {json.dumps(msg)} with title {json.dumps(title)}'
+    if sonido:
+        script += f' sound name {json.dumps(sonido)}'
     try:
-        subprocess.run(
-            ["osascript", "-e", f'display notification {json.dumps(msg)} with title {json.dumps(title)}'],
-            check=False, capture_output=True, timeout=10,
-        )
+        subprocess.run(["osascript", "-e", script], check=False, capture_output=True, timeout=10)
     except Exception:
         pass
+
+
+def _telegram(texto: str, etiqueta: str):
+    """Deja un mensaje en el outbox del bot de Telegram (config "telegram_outbox"),
+    si la persona lo tiene configurado. Sin outbox, solo queda la notificación del Mac."""
+    try:
+        cfg = ntconfig.load_config()
+        if not cfg.get("telegram_fallos", True) or not cfg.get("telegram_outbox"):
+            return
+        outbox = Path(os.path.expanduser(cfg["telegram_outbox"]))
+        if outbox.exists():
+            (outbox / f"{datetime.now():%Y-%m-%d-%H%M%S}-{etiqueta}.md").write_text(texto)
+    except Exception:
+        pass
+
+
+def _leer_fallo(session_dir: Path) -> dict:
+    try:
+        return json.loads((session_dir / FALLO).read_text())
+    except Exception:
+        return {}
+
+
+def _registrar_fallo(session_dir: Path, etapa: str, error, log) -> None:
+    """Anota el fallo, avisa y deja la sesión lista para el reintento automático
+    (`notetaker reintentar`, cada 15 min). Tras MAX_INTENTOS se rinde y avisa."""
+    f = _leer_fallo(session_dir)
+    n = int(f.get("intentos", 0)) + 1
+    f.update({"intentos": n, "ultimo": datetime.now().isoformat(timespec="seconds"),
+              "etapa": etapa, "error": str(error)[:500]})
+    (session_dir / FALLO).write_text(json.dumps(f, ensure_ascii=False, indent=2) + "\n")
+    titulo = _titulo_reunion(session_dir)
+    if n >= MAX_INTENTOS:
+        (session_dir / ".notetaker_skip").write_text(f"falló {n} veces ({etapa}): {error}\n")
+        log(f"  se rinde tras {n} intentos; queda marcada .notetaker_skip")
+        notify("Notetaker — no pude procesar la llamada",
+               f"{titulo}: falló {n} veces ({etapa}). Corre: notetaker reprocesar {session_dir.name}", "Basso")
+        _telegram(f"⚠️ No pude procesar la llamada «{titulo}» ({session_dir.name}) tras {n} intentos.\n"
+                  f"Etapa: {etapa}. Error: {str(error)[:200]}\n\n"
+                  f"El audio sigue guardado. Para reintentar a mano: notetaker reprocesar {session_dir.name}",
+                  f"notetaker-fallo-{session_dir.name}")
+    else:
+        log(f"  intento {n} de {MAX_INTENTOS} falló; se reintenta solo en ~15 min")
+        notify("Notetaker — falló el procesamiento",
+               f"{titulo}: falló la {etapa}. Reintento automático en ~15 min ({n}/{MAX_INTENTOS}).", "Basso")
+        if n == 1:
+            _telegram(f"⚠️ Falló el procesamiento de la llamada «{titulo}» ({session_dir.name}).\n"
+                      f"Etapa: {etapa}. Error: {str(error)[:200]}\n\n"
+                      f"Lo reintento solo cada 15 min (hasta {MAX_INTENTOS} veces). Te aviso si se recupera.",
+                      f"notetaker-fallo-{session_dir.name}")
+
+
+def _titulo_reunion(session_dir: Path) -> str:
+    try:
+        ev = json.loads((session_dir / "evento.json").read_text())
+        if ev.get("titulo"):
+            return ev["titulo"]
+    except Exception:
+        pass
+    return session_dir.name
+
+
+def _pid_vivo(pid: int) -> bool:
+    import os
+    try:
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, ValueError):
+        return False
+    except PermissionError:
+        return True
 
 
 def _fmt_dur(seconds) -> str:
@@ -70,6 +147,27 @@ def _session_meta(session_dir: Path) -> dict:
 
 
 def process(session_dir: Path) -> int:
+    """Procesa la sesión con un candado, para que el reintento automático no
+    choque con un procesamiento que sigue corriendo."""
+    import os
+    lock = session_dir / LOCK
+    if lock.exists():
+        try:
+            pid = int(lock.read_text().strip() or 0)
+        except ValueError:
+            pid = 0
+        if pid and pid != os.getpid() and _pid_vivo(pid):
+            print(f"{session_dir.name}: ya se está procesando (pid {pid}); la salto")
+            return 0
+    try:
+        if session_dir.exists():
+            lock.write_text(str(os.getpid()))
+        return _process(session_dir)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _process(session_dir: Path) -> int:
     cfg = ntconfig.load_config()
     log_path = session_dir / "notetaker.log"
 
@@ -145,13 +243,18 @@ def process(session_dir: Path) -> int:
         segments = T.transcribe_session(session_dir, cfg, log=log, asistentes=asistentes) if dialogo is None else None
     except Exception as e:
         log(f"ERROR en transcripción: {e}")
-        notify("Notetaker — error", f"Falló la transcripción de {session_dir.name}")
+        _registrar_fallo(session_dir, "transcripción", e, log)
         return 3
+    avisos = list(getattr(T, "AVISOS", []))
 
     if dialogo is None and not segments:
         log("Sin segmentos transcribibles (¿grabación vacía o muy corta?). Nada que archivar.")
         (session_dir / ".notetaker_done").write_text("vacía: sin audio transcribible\n")
-        notify("Notetaker", f"{session_dir.name}: sin audio transcribible")
+        (session_dir / FALLO).unlink(missing_ok=True)
+        extra = f" ({'; '.join(avisos)})" if avisos else ""
+        notify("Notetaker — grabación sin voz",
+               f"{_titulo_reunion(session_dir)}: no había audio para transcribir{extra}.",
+               "Basso" if avisos else None)
         return 0
 
     if dialogo is None:
@@ -210,18 +313,30 @@ def process(session_dir: Path) -> int:
         dest = A.archivar(cfg["notes_dir"], analisis, meta, dialogo, session_dir.name, log=log)
     except Exception as e:
         log(f"ERROR al archivar: {e}")
-        notify("Notetaker — error", f"Falló el archivado de {session_dir.name}")
+        _registrar_fallo(session_dir, "archivado de la nota", e, log)
         return 4
 
     # 4) Marca para no reprocesar en barridos automáticos
     (session_dir / ".notetaker_done").write_text(str(dest) + "\n")
+    previo = _leer_fallo(session_dir)
+    (session_dir / FALLO).unlink(missing_ok=True)
 
     log(f"=== listo: {dest} ===")
     _avisar_telegram(session_dir, analisis, dest, cfg)
-    notify(
-        "Notetaker — nota lista",
-        f"{analisis.get('cliente','?')}: {analisis.get('titulo', session_dir.name)}",
-    )
+    sin_resumen = "sin-resumen" in (analisis.get("etiquetas") or [])
+    detalle = []
+    if sin_resumen:
+        detalle.append(f"SIN RESUMEN (Gemini falló): corre notetaker reprocesar {session_dir.name} --solo-resumen")
+    detalle += avisos
+    cuerpo = f"{analisis.get('cliente','?')}: {analisis.get('titulo', session_dir.name)}"
+    if detalle:
+        cuerpo += " — ⚠️ " + "; ".join(detalle)
+    notify("Notetaker — nota lista" + (" con avisos" if detalle else ""), cuerpo,
+           "Basso" if detalle else "Purr")
+    if previo:
+        _telegram(f"✅ Se recuperó la llamada «{_titulo_reunion(session_dir)}» ({session_dir.name}) "
+                  f"tras {previo.get('intentos', 1)} fallo(s).\nNota: {cuerpo}",
+                  f"notetaker-recuperada-{session_dir.name}")
     return 0
 
 

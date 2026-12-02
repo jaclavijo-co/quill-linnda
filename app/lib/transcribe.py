@@ -54,6 +54,16 @@ def _read_meta(session_dir: Path) -> list[dict]:
     return tracks
 
 
+class TranscripcionFallida(Exception):
+    """Gemini no pudo transcribir una pista con audio (red, API caída…).
+    La sesión NO se marca como hecha, para reintentarla más tarde."""
+
+
+# Avisos de la última transcripción (p. ej. "no se grabó tu micrófono").
+# process_session los incluye en la notificación.
+AVISOS: list[str] = []
+
+
 def transcribe_session(session_dir: Path, cfg: dict, log=print, asistentes=None) -> list[dict]:
     """Transcribe las pistas y devuelve segmentos fusionados y ordenados.
 
@@ -90,6 +100,8 @@ def _transcribe_gemini(session_dir, cfg, log, asistentes=None) -> list[dict]:
     model = cfg.get("gemini_transcribe_models") or cfg.get("gemini_transcribe_model", "gemini-2.5-flash")
 
     merged: list[dict] = []
+    fallos: list[str] = []
+    AVISOS.clear()
     for track in _read_meta(session_dir):
         audio = session_dir / track["file"]
         if not audio.exists() or audio.stat().st_size < 5_000:
@@ -106,8 +118,14 @@ def _transcribe_gemini(session_dir, cfg, log, asistentes=None) -> list[dict]:
         try:
             segs = G.transcribe_track(audio, track["speaker"], desc, api_key, model, log=log,
                                       nombres=nombres, diarize=diarize)
+        except G.PistaDanada as e:
+            log(f"    AVISO: {e} — omito esta pista")
+            AVISOS.append("no se grabó tu micrófono" if track["speaker"] == "Yo"
+                          else f"la pista {track['file']} está dañada")
+            continue
         except Exception as e:
-            log(f"    ERROR Gemini en {track['file']}: {e} — omito esta pista")
+            log(f"    ERROR Gemini en {track['file']}: {e}")
+            fallos.append(f"{track['file']}: {e}")
             continue
         offset = track["offset_ms"]
         for s in segs:
@@ -116,6 +134,9 @@ def _transcribe_gemini(session_dir, cfg, log, asistentes=None) -> list[dict]:
         merged += segs
         log(f"    {len(segs)} segmentos")
 
+    if fallos:
+        # Mejor reintentar luego que archivar una nota a medias o perderla.
+        raise TranscripcionFallida("; ".join(fallos))
     merged.sort(key=lambda x: x["start_ms"])
     try:  # copia cruda (rótulos por trozo) para poder re-unificar sin transcribir otra vez
         import json as _json

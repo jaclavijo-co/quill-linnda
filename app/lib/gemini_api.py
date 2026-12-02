@@ -4,13 +4,28 @@ Google retira o restringe modelos con frecuencia (p. ej. "no longer available
 to new users"). Por eso cada llamada recibe una LISTA de modelos: si uno ya no
 existe o no está disponible para esta key, se prueba el siguiente.
 Los errores transitorios (429/5xx/red) se reintentan con el mismo modelo.
+
+Ojo (dic-2026): "Remote end closed connection without response" es
+http.client.RemoteDisconnected, que NO hereda de URLError. Antes no se
+reintentaba y una caída momentánea de la conexión hacía perder la nota.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import socket
 import time
 import urllib.error
 import urllib.request
+
+# Errores de red/transporte que valen un reintento.
+_NET_ERRORS = (urllib.error.URLError, TimeoutError, socket.timeout,
+               ConnectionError, http.client.HTTPException, OSError)
+
+
+def _espera(attempt: int) -> int:
+    """Pausa creciente entre intentos: 10, 20, 40, 60, 60… segundos."""
+    return min(60, 10 * 2 ** (attempt - 1))
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -72,20 +87,20 @@ def _one(model: str, parts: list, api_key: str, gen_cfg: dict,
             if e.code == 404 or (e.code in (400, 403) and any(h in low for h in _GONE_HINTS)):
                 raise ModelUnavailable(f"{model}: {last}")
             if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
-                time.sleep(8 * attempt)
+                time.sleep(_espera(attempt))
                 continue
             raise GeminiError(last)
-        except (urllib.error.URLError, TimeoutError) as e:
-            last = str(e)
+        except _NET_ERRORS as e:
+            last = f"{type(e).__name__}: {e}"
             if attempt < max_retries:
-                time.sleep(8 * attempt)
+                time.sleep(_espera(attempt))
                 continue
             raise GeminiError(f"red tras {max_retries} intentos: {last}")
     raise GeminiError(last or "error desconocido")
 
 
 def generate(parts: list, api_key: str, models, gen_cfg: dict,
-             timeout_s: int = 300, max_retries: int = 3, log=None) -> tuple[str, str]:
+             timeout_s: int = 300, max_retries: int = 5, log=None) -> tuple[str, str]:
     """Devuelve (texto, modelo_usado). Prueba los modelos en orden."""
     last = None
     for model in as_list(models):

@@ -18,6 +18,7 @@ Te pide tu nombre, tu correo, la llave de Gemini (pídesela a José) y la direcc
 - **Para sola** un minuto después de colgar. La nota aparece en *Mi unidad/Notas-Llamadas/<Cliente>/* en 2 a 4 minutos.
 - **Reuniones presenciales:** graba con el teléfono y compártelo a la carpeta *Linnda Grabaciones* de tu Drive.
 - **Buscar:** `notetaker buscar <texto>` · `notetaker lista` · `notetaker estado` en la Terminal.
+- **Avisos:** notificación cuando la nota queda lista o si algo falla. Si el procesamiento falla (p. ej. se cae la conexión con Gemini), se reintenta solo cada 15 min, hasta 4 veces (`notetaker reintentar` para hacerlo ya).
 
 ## Qué trae cada nota
 

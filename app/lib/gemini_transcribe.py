@@ -29,6 +29,11 @@ class GeminiTranscribeError(Exception):
     pass
 
 
+class PistaDanada(Exception):
+    """El archivo de audio no se puede leer (p. ej. el micrófono no grabó).
+    Reintentar no sirve: se omite la pista y se avisa."""
+
+
 def _to_wav(src: Path, dst: Path) -> Path:
     """Decodifica cualquier audio (AAC-in-CAF incluido) a WAV mono 16 kHz."""
     import av
@@ -152,7 +157,10 @@ def transcribe_track(audio: Path, speaker: str, speaker_desc: str,
     workdir = Path(tempfile.mkdtemp(prefix="nt_"))
     try:
         log(f"  decodificando {audio.name}…")
-        wav = _to_wav(audio, workdir / "full.wav")
+        try:
+            wav = _to_wav(audio, workdir / "full.wav")
+        except Exception as e:
+            raise PistaDanada(f"{audio.name} no se puede leer: {e}") from e
         chunks, total = _split(wav, workdir, chunk_seconds, silence_db)
         wav.unlink(missing_ok=True)
         log(f"  {audio.name}: {total} trozos de {chunk_seconds//60} min, {len(chunks)} con audio")
@@ -184,12 +192,14 @@ def transcribe_track(audio: Path, speaker: str, speaker_desc: str,
                 try:
                     _, segs = f.result()
                     out += segs
-                except Exception as e:  # un trozo fallido no tumba la llamada
+                except Exception as e:
                     errors.append(f"{offset_ms//60000} min: {e}")
         for e in errors:
             log(f"    ERROR en trozo {e}")
-        if errors and not out:
-            raise GeminiTranscribeError(f"fallaron todos los trozos ({errors[0]})")
+        if errors:
+            # Un trozo perdido = un hueco de 10 min en la nota. Mejor fallar y
+            # que la sesión se reintente completa más tarde.
+            raise GeminiTranscribeError(f"fallaron {len(errors)} de {len(chunks)} trozos ({errors[0]})")
         out.sort(key=lambda s: s["start_ms"])
         return out
     finally:

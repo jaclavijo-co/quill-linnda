@@ -6,6 +6,7 @@ Comandos:
   notetaker lista [--cliente X]         lista llamadas (opcionalmente de un cliente)
   notetaker reclasificar <sesion> <Cliente>   corrige el cliente de una llamada
   notetaker reprocesar <sesion>         re-transcribe y re-resume una sesión
+  notetaker reintentar                  reintenta las sesiones que fallaron (lo corre launchd)
   notetaker procesar <sesion>           procesa una sesión (igual que el hook)
   notetaker pendientes                  procesa sesiones grabadas aún sin nota
   notetaker audio [sesion]              mide dB de ambas pistas (verifica captura)
@@ -182,9 +183,9 @@ def cmd_reprocesar(args):
     if not args:
         raise SystemExit("uso: notetaker reprocesar <sesion>")
     session = _resolve_session(args[0], cfg["recordings_dir"])
-    done = session / ".notetaker_done"
-    if done.exists():
-        done.unlink()
+    # a mano se empieza de cero: también se borran las marcas de fallo/rendición
+    for marca in (".notetaker_done", ".notetaker_skip", ".notetaker_fallo"):
+        (session / marca).unlink(missing_ok=True)
     return _run_process(session)
 
 
@@ -215,6 +216,32 @@ def cmd_pendientes(args):
     rc = 0
     for d in pend:
         print(_c(f"── {d.name} ──", "1"))
+        rc |= _run_process(d)
+    return rc
+
+
+def cmd_reintentar(args):
+    """Reintenta solo las sesiones que fallaron (marca .notetaker_fallo).
+    Lo corre launchd cada 15 min (co.linnda.notetaker-reintentos)."""
+    from datetime import datetime, timedelta
+    cfg = ntconfig.load_config()
+    root = cfg["recordings_dir"]
+    if not root.exists():
+        return 0
+    espera = timedelta(minutes=10)
+    rc = 0
+    for f in sorted(root.glob("*/.notetaker_fallo")):
+        d = f.parent
+        if (d / ".notetaker_done").exists() or (d / ".notetaker_skip").exists():
+            f.unlink(missing_ok=True)
+            continue
+        try:
+            ultimo = datetime.fromisoformat(json.loads(f.read_text()).get("ultimo", ""))
+        except Exception:
+            ultimo = datetime.min
+        if datetime.now() - ultimo < espera:
+            continue
+        print(f"{datetime.now():%Y-%m-%d %H:%M} reintentando {d.name}")
         rc |= _run_process(d)
     return rc
 
@@ -334,6 +361,7 @@ COMMANDS = {
     "lista": cmd_lista,
     "reclasificar": cmd_reclasificar,
     "reprocesar": cmd_reprocesar,
+    "reintentar": cmd_reintentar,
     "procesar": cmd_procesar,
     "pendientes": cmd_pendientes,
     "audio": cmd_audio,

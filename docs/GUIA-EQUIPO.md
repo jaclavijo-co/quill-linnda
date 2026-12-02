@@ -27,8 +27,14 @@
 - Llamada que no está en el calendario: la pluma se pone naranja con **"¿grabar?"** → clic → *Empezar a grabar*.
 - Reunión presencial: graba con el teléfono → Compartir → Drive → **Linnda Grabaciones**.
 - Avísale a los demás que estás tomando nota con IA.
+- Cuando la nota queda lista te llega una notificación del Mac. Si sale con ⚠️ (por ejemplo "no se grabó tu micrófono"), revísala.
+- Funciona con Chrome, Safari, Firefox, Zen, Arc, Brave, Edge, Zoom, Teams, Slack y WhatsApp, entre otros.
 
 ## Si algo falla
+
+- Si falla el procesamiento de una llamada (por ejemplo, se cae la conexión con Gemini), te llega un aviso y **se reintenta sola cada 15 min** (hasta 4 veces). No se pierde el audio.
+- ¿La pluma no se activa en una llamada? Corre `quill mic` durante la llamada y mándale el resultado a José o a Rafa.
+- ¿No ves las notificaciones? Ajustes del Sistema → Notificaciones → Editor de Scripts → permitir.
 
 - `notetaker estado` en la Terminal revisa la instalación.
 - Volver a correr la línea de instalación arregla casi todo (no borra tus notas).

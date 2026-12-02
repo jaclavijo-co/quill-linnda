@@ -114,7 +114,7 @@ enum Config {
     static let defaultCallApps = [
         "chrome", "safari", "webkit", "zoom", "teams", "edgemac", "firefox",
         "brave", "thebrowser", "slack", "discord", "facetime", "whatsapp",
-        "webex", "telegram", "opera", "vivaldi", "comet", "atlas",
+        "webex", "telegram", "opera", "vivaldi", "comet", "atlas", "zen-browser",
     ]
 
     static func callApps() -> [String] {

@@ -21,6 +21,7 @@ LA="$HOME/Library/LaunchAgents"
 QCFG="$HOME/.config/quill/config.json"
 LABEL="co.linnda.quill"
 UPLABEL="co.linnda.quill.update"
+RTLABEL="co.linnda.quill.reintentos"
 MODE="install"
 case "${1:-}" in
   --update) MODE="update" ;;
@@ -44,7 +45,8 @@ if [ "$MODE" = "uninstall" ]; then
   b "Desinstalando Quill"
   launchctl bootout "gui/$uid" "$LA/$LABEL.plist" 2>/dev/null || true
   launchctl bootout "gui/$uid" "$LA/$UPLABEL.plist" 2>/dev/null || true
-  rm -f "$LA/$LABEL.plist" "$LA/$UPLABEL.plist" "$BIN/quill" "$BIN/notetaker"
+  launchctl bootout "gui/$uid" "$LA/$RTLABEL.plist" 2>/dev/null || true
+  rm -f "$LA/$LABEL.plist" "$LA/$UPLABEL.plist" "$LA/$RTLABEL.plist" "$BIN/quill" "$BIN/notetaker"
   ok "Quill detenido y quitado. Tus notas y grabaciones NO se borraron."
   ok "Configuración en ~/.notetaker (bórrala a mano si ya no la quieres)."
   exit 0
@@ -260,6 +262,23 @@ EOF
 launchctl bootout "gui/$uid" "$LA/$UPLABEL.plist" 2>/dev/null || true
 launchctl bootstrap "gui/$uid" "$LA/$UPLABEL.plist" 2>/dev/null || true
 ok "Se actualiza solo cada mañana"
+
+# reintento automático: cada 15 min reprocesa las llamadas cuyo procesamiento falló
+cat > "$LA/$RTLABEL.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$RTLABEL</string>
+  <key>ProgramArguments</key><array><string>$PY</string><string>$NT/notetaker.py</string><string>reintentar</string></array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StandardOutPath</key><string>$HOME/Recordings/_reintentos.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Recordings/_reintentos.log</string>
+</dict></plist>
+EOF
+launchctl bootout "gui/$uid" "$LA/$RTLABEL.plist" 2>/dev/null || true
+launchctl bootstrap "gui/$uid" "$LA/$RTLABEL.plist" 2>/dev/null || true
+ok "Si falla el procesamiento de una llamada, se reintenta solo cada 15 min"
 fi
 
 # ------------------------------------------------------------------ prueba
