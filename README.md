@@ -19,6 +19,7 @@ Te pide tu nombre, tu correo, la llave de Gemini (pídesela a José) y la direcc
 - **Reuniones presenciales:** graba con el teléfono y compártelo a la carpeta *Linnda Grabaciones* de tu Drive.
 - **Buscar:** `notetaker buscar <texto>` · `notetaker lista` · `notetaker estado` en la Terminal.
 - **Avisos:** notificación cuando la nota queda lista o si algo falla. Si el procesamiento falla (p. ej. se cae la conexión con Gemini), se reintenta solo cada 15 min, hasta 4 veces (`notetaker reintentar` para hacerlo ya).
+- **Falsas alarmas:** una grabación de menos de 3 min en la que no se oye tu voz va a `_inbox` como "Posible falsa alarma", sin crear clientes (ajustable con `falsa_alarma_segundos` y `falsa_alarma_palabras` en `~/.notetaker/config.json`).
 
 ## Qué trae cada nota
 

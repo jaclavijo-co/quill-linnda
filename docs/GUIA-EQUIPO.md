@@ -29,6 +29,7 @@
 - Avísale a los demás que estás tomando nota con IA.
 - Cuando la nota queda lista te llega una notificación del Mac. Si sale con ⚠️ (por ejemplo "no se grabó tu micrófono"), revísala.
 - Funciona con Chrome, Safari, Firefox, Zen, Arc, Brave, Edge, Zoom, Teams, Slack y WhatsApp, entre otros.
+- Si la pluma graba algo corto en lo que tú no hablas (por ejemplo, entraste a la sala de espera de Meet mientras sonaba un video), la nota queda en `_inbox` como **"Posible falsa alarma"** y no crea clientes. Bórrala si no sirve.
 
 ## Si algo falla
 

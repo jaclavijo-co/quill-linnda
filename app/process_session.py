@@ -115,6 +115,35 @@ def _pid_vivo(pid: int) -> bool:
         return True
 
 
+def _es_falsa_alarma(session_dir: Path, meta: dict, segments, dialogo: str, cfg: dict) -> tuple[bool, int]:
+    """Grabación corta de la pluma en la que no se oye la voz del dueño: lo más
+    probable es que solo sonara un video o música mientras una app tenía el
+    micrófono abierto (p. ej. la sala de espera de Meet). Devuelve (sí/no, palabras propias)."""
+    import re
+    try:
+        files = json.loads((session_dir / "meta.json").read_text()).get("files", {})
+    except Exception:
+        files = {}
+    if "mic" not in files:  # grabaciones del teléfono: no aplica
+        return False, -1
+    max_s = float(cfg.get("falsa_alarma_segundos", 180))
+    min_palabras = int(cfg.get("falsa_alarma_palabras", 5))
+    if not meta.get("segundos") or meta["segundos"] >= max_s:
+        return False, -1
+    crudos = session_dir / "segmentos_crudos.json"
+    if segments is None and crudos.exists():  # --solo-resumen: los segmentos por pista son más fiables
+        try:
+            segments = json.loads(crudos.read_text())
+        except Exception:
+            pass
+    if segments is not None:
+        mias = sum(len(x["text"].split()) for x in segments
+                   if (x.get("track") or x.get("speaker")) == "Yo")
+    else:  # --solo-resumen: se cuenta en el texto del diálogo
+        mias = sum(len(m.group(1).split()) for m in re.finditer(r"^\[[\d:]+\] Yo[^:\n]*: (.*)$", dialogo, re.M))
+    return mias < min_palabras, mias
+
+
 def _fmt_dur(seconds) -> str:
     try:
         s = int(seconds)
@@ -307,6 +336,21 @@ def _process(session_dir: Path) -> int:
     else:
         log("ADVERTENCIA: sin GEMINI_API_KEY. Archivo sin resumen.")
         analisis = _fallback_analisis(session_dir, meta)
+
+    # 2b) ¿Falsa alarma? Corta y sin tu voz: va a _inbox, sin crear clientes.
+    falsa, mias = _es_falsa_alarma(session_dir, meta, segments, dialogo, cfg)
+    if falsa:
+        log(f"  posible falsa alarma: {meta['duracion']} y {mias} palabra(s) tuyas → _inbox, sin registrar clientes")
+        analisis["cliente_confianza"] = "baja"
+        analisis["es_potencial"] = False
+        analisis["empresa_nueva"] = ""
+        analisis["titulo"] = "Posible falsa alarma — " + str(analisis.get("titulo") or session_dir.name)
+        analisis["etiquetas"] = ["posible-falsa-alarma"] + list(analisis.get("etiquetas") or [])
+        analisis["resumen"] = ("⚠️ POSIBLE FALSA ALARMA: grabación corta en la que no se oye al dueño de la grabación; lo más "
+                               "probable es que solo sonara un video o música. No reubicar esta nota, no "
+                               "registrar clientes ni crear tareas a partir de ella salvo confirmación.\n\n"
+                               + str(analisis.get("resumen") or ""))
+        avisos.append(f"posible falsa alarma: no se oyó tu voz en {meta['duracion']}; quedó en _inbox")
 
     # 3) Archivar + índice
     try:
