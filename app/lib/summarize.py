@@ -55,12 +55,13 @@ Reglas de contexto (si abajo hay CONTEXTO):
 - "conexion_backlog": incluye una tarea SOLO si en la reunión se habló explícitamente de ella o de exactamente la misma acción (mismo entregable). No la incluyas por parecido temático ni por inferencia; ante la duda, déjala fuera. Lo mismo para avance_vs_anterior: cada punto debe apoyarse en algo dicho en la reunión.
 - El contexto (calendario y memoria de Linnda) sirve para entender a qué se refieren, quién es quién y qué es nuevo. NO es parte de la reunión: acuerdos, próximos pasos, detalles y datos clave salen SOLO de la transcripción. Lo que compares con el contexto va en avance_vs_anterior, conexion_backlog y alertas.
 - Usa los nombres de los invitados del calendario para "participantes" y para atribuir quién dijo qué cuando la transcripción lo permita (alguien lo nombra, se presenta o habla de su rol). Quien rechazó la invitación probablemente no estuvo.
+- "participantes" = SOLO quien habla en la transcripción, quien estaba invitado y hay señal de que estuvo, o alguien a quien nombran como presente ("¿tú eres Anthony?", "gracias, Tuti"). Nunca agregues a alguien porque aparece en la memoria de Linnda o en la lista de contactos, ni conviertas un apodo o diminutivo ("Pablito", "Juli") en el nombre completo de alguien del contexto si no hay más evidencia. Ante la duda, déjalo fuera.
 - Si el calendario indica el cliente, úsalo salvo que la conversación muestre claramente que es otro.
 
 Reglas generales:
-- Quién habla: cada línea trae el nombre de quien habla ("{yo['etiqueta']}" es {yo['nombre']}, {yo['rol']}, quien grabó la reunión). Si dice "Yo" es {yo['corto']}; "Cliente" u "Otros" = todo el otro lado (pueden ser varias personas). Los nombres de las voces del otro lado los puso un proceso automático: si una frase claramente no cuadra con quien la tiene asignada, atribúyela según el contenido. "Persona sin identificar" no es un nombre: no lo uses como participante con nombre.
+- Quién habla: cada línea trae el nombre de quien habla ("{yo['etiqueta']}" es {yo['nombre']}, {yo['rol']}, quien grabó la reunión). Si dice "Yo" es {yo['corto']}; "Cliente" u "Otros" = todo el otro lado (pueden ser varias personas). Los nombres de las voces del otro lado los puso un proceso automático: si una frase claramente no cuadra con quien la tiene asignada, atribúyela a otra de las voces de la reunión o escribe "el cliente"; nunca a alguien que no aparece hablando. "Persona sin identificar" no es un nombre: no lo uses como participante con nombre.
 - Para "cliente": elige de la lista SOLO si hay evidencia clara (se nombra la marca, el producto, el proyecto o una persona asociada). Si dudas, confianza 'media' o 'baja'.
-- Si solo hablan personas de Linnda (Rafa, Lina, Juan Pablo, el equipo), es reunión interna: cliente 'Nuevo/Desconocido', empresa_nueva 'Linnda Interno', es_potencial false.
+- Si todas las voces son de Linnda, es reunión interna: cliente 'Nuevo/Desconocido', empresa_nueva 'Linnda Interno', es_potencial false.
 - Sé concreto y fiel a lo dicho; no inventes acuerdos, fechas ni cifras. Los próximos pasos deben ser accionables y con responsable.
 - Si una sección no aplica, usa [] o "".
 - Todo en español.
@@ -83,7 +84,7 @@ def identificar_cliente(dialogo: str, clientes: list[dict], api_key: str, model,
                       for c in clientes)
     prompt = f"""Lee el inicio de esta transcripción de una llamada de Linnda y di de qué cliente o prospecto es.
 Devuelve SOLO JSON: {{"cliente": "<nombre exacto de la lista, o 'Nuevo/Desconocido'>", "confianza": "<alta|media|baja>"}}
-Si solo hablan personas de Linnda (Rafa, Lina, Juan Pablo…), es "Linnda Interno".
+Si todas las voces son de Linnda, es "Linnda Interno".
 
 LISTA:
 {lista}

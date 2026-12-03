@@ -352,6 +352,14 @@ def _process(session_dir: Path) -> int:
         log("ADVERTENCIA: sin GEMINI_API_KEY. Archivo sin resumen.")
         analisis = _fallback_analisis(session_dir, meta)
 
+    # 2a) Participantes: solo quien habla, estaba invitado o lo nombran en la llamada
+    #     (el resumen a veces agrega gente desde la memoria de Linnda o por un apodo).
+    try:
+        import participantes as P
+        P.depurar(analisis, dialogo, asistentes, ntconfig.persona()["nombre"], log=log)
+    except Exception as e:
+        log(f"  (sin depurar participantes: {e})")
+
     # 2b) ¿Falsa alarma? Corta y sin tu voz: va a _inbox, sin crear clientes.
     falsa, mias = _es_falsa_alarma(session_dir, meta, segments, dialogo, cfg)
     if falsa:
