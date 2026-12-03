@@ -88,6 +88,49 @@ final class MenuBarController {
         stateLabel.title = waiting ? "llamada detectada · sin grabar" : "en espera"
     }
 
+    enum NoteResult { case ok, avisos, sinNota, fallo }
+    private var noteResultTimer: Timer?
+
+    /// Resultado de la nota de la última grabación, visible en la barra de
+    /// menú aunque las notificaciones estén bloqueadas. Se borra solo (2 min si
+    /// salió bien; 15 min si hay algo que revisar) o al empezar a grabar.
+    func showNoteResult(_ r: NoteResult) {
+        guard toggleItem.title == "Empezar a grabar" else { return }  // grabando: no tapar el REC
+        let (hex, text, label, secs): (String?, String, String, TimeInterval) = {
+            switch r {
+            case .ok:      return ("#34C759", " ✓ nota", "nota lista en Notas-Llamadas", 120)
+            case .avisos:  return ("#FF9500", " ⚠︎ revisar nota", "nota lista con avisos · revísala", 900)
+            case .sinNota: return (nil, " sin nota", "grabación sin voz · no hubo nota", 120)
+            case .fallo:   return ("#FF3B30", " ⚠︎ nota falló", "falló la nota · se reintenta sola", 900)
+            }
+        }()
+        statusItem.button?.image = hex.map { Self.featherImage(hex: $0) } ?? Self.featherImage()
+        statusItem.button?.title = text
+        stateLabel.title = label
+        noteResultTimer?.invalidate()
+        noteResultTimer = Timer.scheduledTimer(withTimeInterval: secs, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clearNoteResult() }
+        }
+    }
+
+    private func clearNoteResult() {
+        noteResultTimer = nil
+        guard toggleItem.title == "Empezar a grabar", statusItem.button?.title != " ¿grabar?",
+              statusItem.button?.title != " ⚠︎ no graba" else { return }
+        statusItem.button?.image = Self.featherImage()
+        statusItem.button?.title = ""
+        stateLabel.title = "en espera"
+    }
+
+    /// No se pudo arrancar la grabación: pluma roja + "⚠︎ no graba", visible
+    /// aunque las notificaciones estén bloqueadas.
+    func showError(_ on: Bool) {
+        guard toggleItem.title == "Empezar a grabar" else { return }
+        statusItem.button?.image = on ? Self.featherImage(hex: "#FF3B30") : Self.featherImage()
+        statusItem.button?.title = on ? " ⚠︎ no graba" : ""
+        stateLabel.title = on ? "no pude grabar · revisa el micrófono" : "en espera"
+    }
+
     /// Show transcription progress/failure as a second status line in the
     /// menu; nil hides it. Independent of recording state — a new recording
     /// can run while the last one transcribes.

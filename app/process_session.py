@@ -27,6 +27,10 @@ import summarize as S  # noqa: E402
 import archive as A  # noqa: E402
 
 
+# Códigos de salida que lee la pluma para mostrar el resultado en la barra de menú
+# (a veces las notificaciones de macOS no aparecen). 3/4 = falló.
+RC_OK, RC_AVISOS, RC_SIN_NOTA, RC_EN_CURSO = 0, 10, 11, 12
+
 MAX_INTENTOS = 4          # intentos automáticos antes de rendirse
 FALLO = ".notetaker_fallo"  # marca de sesión que falló y se reintentará
 LOCK = ".notetaker_procesando"
@@ -187,7 +191,7 @@ def process(session_dir: Path) -> int:
             pid = 0
         if pid and pid != os.getpid() and _pid_vivo(pid):
             print(f"{session_dir.name}: ya se está procesando (pid {pid}); la salto")
-            return 0
+            return RC_EN_CURSO
     try:
         if session_dir.exists():
             lock.write_text(str(os.getpid()))
@@ -223,7 +227,7 @@ def _process(session_dir: Path) -> int:
         (session_dir / ".notetaker_skip").write_text(f"duracion {meta['duracion']}\n")
         notify("Notetaker — grabación muy larga",
                f"{session_dir.name} duró {meta['duracion']}; no la procesé.")
-        return 0
+        return RC_SIN_NOTA
 
     # 0b) Reunión del calendario (antes de transcribir: sus invitados ayudan a
     #     ponerle nombre a cada voz).
@@ -275,6 +279,17 @@ def _process(session_dir: Path) -> int:
         _registrar_fallo(session_dir, "transcripción", e, log)
         return 3
     avisos = list(getattr(T, "AVISOS", []))
+    try:  # la pluma anota en meta.json si el micrófono falló al arrancar
+        _m = json.loads((session_dir / "meta.json").read_text())
+        _dev = _m.get("mic_device")
+        if _dev == "ninguno":
+            avisos.append("no se grabó tu micrófono (no arrancó): la nota tiene solo el lado de la llamada")
+        elif _dev and _dev != "predeterminado":
+            avisos.append(f"tu voz se grabó con el micrófono {_dev}")
+        if _m.get("system_error"):
+            avisos.append("no se grabó el audio de la llamada (revisa el permiso de audio del sistema)")
+    except Exception:
+        pass
 
     if dialogo is None and not segments:
         log("Sin segmentos transcribibles (¿grabación vacía o muy corta?). Nada que archivar.")
@@ -284,7 +299,7 @@ def _process(session_dir: Path) -> int:
         notify("Notetaker — grabación sin voz",
                f"{_titulo_reunion(session_dir)}: no había audio para transcribir{extra}.",
                "Basso" if avisos else None)
-        return 0
+        return RC_SIN_NOTA
 
     if dialogo is None:
         dialogo = T.dialogo_texto(segments)
@@ -381,7 +396,7 @@ def _process(session_dir: Path) -> int:
         _telegram(f"✅ Se recuperó la llamada «{_titulo_reunion(session_dir)}» ({session_dir.name}) "
                   f"tras {previo.get('intentos', 1)} fallo(s).\nNota: {cuerpo}",
                   f"notetaker-recuperada-{session_dir.name}")
-    return 0
+    return RC_AVISOS if detalle else RC_OK
 
 
 def _avisar_telegram(session_dir: Path, analisis: dict, dest: Path, cfg: dict):

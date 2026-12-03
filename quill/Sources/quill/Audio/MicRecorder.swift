@@ -42,11 +42,22 @@ final class MicRecorder: @unchecked Sendable {
     private var livenessPeak: Float = 0
     private var livenessSettled = false
 
+    /// Fuerza el micrófono interno aunque la config diga lo contrario
+    /// (respaldo cuando el micrófono por defecto no arranca).
+    private var forceBuiltIn = false
+
     /// Start capturing the mic, encoding AAC into `url` (use a .caf extension
     /// — CAF needs no finalization pass, so a crash loses nothing written).
-    func start(writingTo url: URL) throws {
+    /// `builtIn: true` fija el micrófono interno del Mac.
+    func start(writingTo url: URL, builtIn: Bool = false) throws {
         guard !isRecording else { return }
         self.url = url
+        forceBuiltIn = builtIn
+        if !builtIn && Config.pruebaFalloMic() {
+            throw RecorderError.engineStartFailed(NSError(
+                domain: "quill.prueba", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "fallo simulado (prueba_fallo_mic)"]))
+        }
         try attach(voiceProcessing: Config.micVoiceProcessing())
         isRecording = true
     }
@@ -76,7 +87,7 @@ final class MicRecorder: @unchecked Sendable {
         // the always-available built-in mic sidesteps the contention. Opt out
         // with "pin_builtin_mic": false in config for external audio-interface
         // setups where the built-in mic isn't wanted.
-        if Config.pinBuiltInMic() {
+        if forceBuiltIn || Config.pinBuiltInMic() {
             pinBuiltInMic(on: input)
         }
 
@@ -148,6 +159,7 @@ final class MicRecorder: @unchecked Sendable {
         } catch {
             input.removeTap(onBus: 0)
             file = nil
+            if let url { try? FileManager.default.removeItem(at: url) }  // sin archivo vacío
             throw RecorderError.engineStartFailed(error)
         }
 

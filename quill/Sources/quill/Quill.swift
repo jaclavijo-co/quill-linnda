@@ -102,6 +102,10 @@ final class AppController {
     private var lastCallActivity: Date?
     private var callActiveSince: Date?
     private var reminded = false
+    // Fallo al arrancar la grabación: se avisa una vez por llamada (antes se
+    // reintentaba cada 5 s en silencio y dejaba una carpeta vacía cada vez).
+    private var startFailureNotified = false
+    private var startFailures = 0
     // Arranque automático por calendario
     private var currentEventUID: String?
     private var suppressedEvents = Set<String>()  // detenidas a mano: no volver a arrancar
@@ -155,16 +159,42 @@ final class AppController {
     private func startSession() {
         do {
             let newSession = try RecordingSession(root: root)
-            try newSession.start()
+            do {
+                try newSession.start()
+            } catch {
+                try? FileManager.default.removeItem(at: newSession.dir)  // sin carpetas vacías
+                throw error
+            }
             session = newSession
             callSeen = false
             lastCallActivity = nil
-            FileHandle.standardError.write(Data("● recording → \(newSession.dir.path)\n".utf8))
+            FileHandle.standardError.write(Data(
+                "● recording → \(newSession.dir.path) · mic: \(newSession.micDevice)\(newSession.systemOK ? "" : " · SIN audio del sistema")\n".utf8
+            ))
+            if !newSession.micOK || !newSession.systemOK {
+                // Graba a medias: mejor que nada, pero que el usuario lo sepa.
+                NSSound(named: NSSound.Name("Basso"))?.play()
+                notifyUser(
+                    title: newSession.micOK ? "Grabando sin el audio de la llamada" : "Grabando sin tu micrófono",
+                    body: newSession.micOK
+                        ? "Falta el permiso de audio del sistema para quill."
+                        : "El micrófono no respondió; se graba solo lo que suena en la llamada."
+                )
+            }
         } catch {
-            FileHandle.standardError.write(Data("recording start failed: \(error)\n".utf8))
-            notifyUser(title: "quill — recording failed", body: "\(error)")
+            startFailures += 1
+            if !startFailureNotified {
+                startFailureNotified = true
+                FileHandle.standardError.write(Data("recording start failed: \(error)\n".utf8))
+                NSSound(named: NSSound.Name("Basso"))?.play()
+                menuBar.showError(true)
+                notifyUser(title: "quill — NO está grabando", body: "No pude arrancar la grabación: \(error)")
+            } else if startFailures % 60 == 0 {
+                FileHandle.standardError.write(Data("recording start failed ×\(startFailures): \(error)\n".utf8))
+            }
             return
         }
+        startFailures = 0
 
         menuBar.update(recording: true, elapsed: "0:00")
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -256,8 +286,11 @@ final class AppController {
             }
         } else {
             if callActiveSince != nil { menuBar.showCallWaiting(false) }
+            if startFailureNotified { menuBar.showError(false) }
             callActiveSince = nil
             reminded = false
+            startFailureNotified = false
+            startFailures = 0
         }
     }
 
@@ -267,6 +300,27 @@ final class AppController {
         stopSession()
         NSSound(named: NSSound.Name("Submarine"))?.play()
         notifyUser(title: "Grabación detenida (\(elapsed))", body: "\(reason). Estoy armando la nota.")
+    }
+
+    /// Resultado del proceso de la nota en la pluma + sonido de quill (las
+    /// notificaciones de osascript a veces no aparecen; los sonidos sí).
+    private func showNoteResult(session name: String, code: Int32) {
+        FileHandle.standardError.write(Data("nota \(name): código \(code)\n".utf8))
+        switch code {
+        case 0:
+            menuBar.showNoteResult(.ok)
+            NSSound(named: NSSound.Name("Purr"))?.play()
+        case 10:
+            menuBar.showNoteResult(.avisos)
+            NSSound(named: NSSound.Name("Basso"))?.play()
+        case 11:
+            menuBar.showNoteResult(.sinNota)
+        case 12:
+            return
+        default:
+            menuBar.showNoteResult(.fallo)
+            NSSound(named: NSSound.Name("Basso"))?.play()
+        }
     }
 
     private func showTranscription(_ status: TranscriptionCoordinator.Status) {
@@ -279,6 +333,8 @@ final class AppController {
             )
         case .failed(let name):
             menuBar.updateTranscription("transcription failed · \(name)")
+        case .hookFinished(let name, let code):
+            showNoteResult(session: name, code: code)
         }
     }
 

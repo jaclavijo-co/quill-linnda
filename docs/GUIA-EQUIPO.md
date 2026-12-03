@@ -27,7 +27,8 @@
 - Llamada que no está en el calendario: la pluma se pone naranja con **"¿grabar?"** → clic → *Empezar a grabar*.
 - Reunión presencial: graba con el teléfono → Compartir → Drive → **Linnda Grabaciones**.
 - Avísale a los demás que estás tomando nota con IA.
-- Cuando la nota queda lista te llega una notificación del Mac. Si sale con ⚠️ (por ejemplo "no se grabó tu micrófono"), revísala.
+- Cuando la nota queda lista, la pluma se pone **verde con "✓ nota"** y suena un aviso suave. Naranja **"⚠︎ revisar nota"**: quedó con avisos (por ejemplo "no se grabó tu micrófono"). Roja **"⚠︎ nota falló"**: se reintenta sola.
+- Si tu micrófono no responde (pasa con audífonos Bluetooth), la pluma graba igual el audio de la llamada y te avisa. Si no puede grabar nada, se pone roja con **"⚠︎ no graba"** y suena una alerta: desconecta y vuelve a conectar los audífonos o cambia el micrófono en Meet.
 - Funciona con Chrome, Safari, Firefox, Zen, Arc, Brave, Edge, Zoom, Teams, Slack y WhatsApp, entre otros.
 - Si la pluma graba algo corto en lo que tú no hablas (por ejemplo, entraste a la sala de espera de Meet mientras sonaba un video), la nota queda en `_inbox` como **"Posible falsa alarma"** y no crea clientes. Bórrala si no sirve.
 

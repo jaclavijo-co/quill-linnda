@@ -12,6 +12,9 @@ actor TranscriptionCoordinator {
         case idle
         case transcribing(session: String, queued: Int)
         case failed(session: String)
+        /// El hook on_stop (proceso de la nota) terminó con este código:
+        /// 0 nota lista · 10 nota con avisos · 11 sin nota · 12 ya en curso · otro = falló.
+        case hookFinished(session: String, code: Int32)
     }
 
     private var queue: [URL] = []
@@ -162,6 +165,11 @@ actor TranscriptionCoordinator {
         let task = Process()
         task.launchPath = "/bin/sh"
         task.arguments = ["-c", "\(cmd) \"$0\"", dir.path]
+        let name = dir.lastPathComponent
+        task.terminationHandler = { [weak self] p in
+            let code = p.terminationStatus
+            Task { await self?.publish(.hookFinished(session: name, code: code)) }
+        }
         do {
             try task.run()
         } catch {

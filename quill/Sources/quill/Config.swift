@@ -117,6 +117,12 @@ enum Config {
         "webex", "telegram", "opera", "vivaldi", "comet", "atlas", "zen-browser",
     ]
 
+    /// Diagnóstico: simula que el micrófono por defecto no arranca, para
+    /// probar el respaldo al micrófono interno. Quitarlo después de probar.
+    static func pruebaFalloMic() -> Bool {
+        load()?["prueba_fallo_mic"] as? Bool ?? false
+    }
+
     static func callApps() -> [String] {
         let extra = (load()?["call_apps"] as? [String]) ?? []
         return defaultCallApps + extra.map { $0.lowercased() }

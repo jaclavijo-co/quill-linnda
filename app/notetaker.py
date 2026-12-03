@@ -248,7 +248,9 @@ def cmd_reintentar(args):
 
 def _run_process(session: Path) -> int:
     import process_session  # noqa: E402
-    return process_session.process(session)
+    rc = process_session.process(session)
+    # 10/11/12 = nota con avisos / sin nota / ya en curso: no son errores del CLI
+    return 0 if rc in (10, 11, 12) else rc
 
 
 def cmd_audio(args):
